@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>兒童危險區域守護</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#e8edf0;color:#17252e;font-family:"Microsoft JhengHei","PingFang TC",sans-serif}
+main{max-width:640px;margin:auto;padding:16px;display:grid;gap:12px}
+h1{margin:0;font-size:1.5rem}
+#status{padding:18px;border-radius:8px;background:#4a5b66;color:#fff;font-size:1.8rem;font-weight:700;text-align:center}
+#status.safe{background:#146c43}
+#status.danger{background:#b42318;border:6px solid #ffd43b}
+#view{position:relative;background:#000;min-height:200px}
+video{display:block;width:100%}
+canvas{position:absolute;top:0;left:0}
+input,button{font:inherit;width:100%;padding:10px;border-radius:6px;border:1px solid #8a9aa5}
+input[type=range]{padding:0}
+button{background:#17252e;color:#fff;font-weight:700}
+button:disabled{opacity:.5}
+ul{list-style:none;margin:0;padding:0}
+li{display:flex;gap:12px;align-items:center;border-top:1px solid #c3ced5;padding:8px 0}
+li img{width:72px;border-radius:4px}
+</style>
+</head>
+<body>
+<main>
+  <h1>兒童危險區域守護</h1>
+  <div id="status" role="status">模型載入中…</div>
+  <div id="view"><video id="inputVideo" autoplay muted playsinline></video></div>
+  <label>未滿 <b id="limitText">12</b> 歲會警報
+    <input id="limit" type="range" min="5" max="18" value="12"></label>
+  <input id="inputtextUser" placeholder="AIO 使用者名稱">
+  <input id="inputtext" type="password" placeholder="AIO 金鑰">
+  <button id="toggle" disabled>開始警戒</button>
+  <div id="upload">尚未上傳資料</div>
+  <h2>今日警報 <span id="count">0</span> 次</h2>
+  <ul id="log"></ul>
+</main>
+<script src="face-api.min.js"></script>
+<script src="script.js"></script>
+</body>
+</html>

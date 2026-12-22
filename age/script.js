@@ -1,184 +1,112 @@
-const video1 = document.getElementById('inputVideo')
-const inputtext = document.getElementById('inputtext')
-const inputtextUser = document.getElementById('inputtextUser')
-const outputtext = document.getElementById('outputtext')
-const mask = document.getElementById('mask')
-const loadImg = document.getElementById('loadImg')
+const $ = id => document.getElementById(id)
+const video = $('inputVideo'), statusBox = $('status'), user = $('inputtextUser'),
+      key = $('inputtext'), limit = $('limit'), toggle = $('toggle')
 
-// 讓輸入框圓角一點  需要 jquery-ui.min.js 和 jquery-ui.min.css
-$('input:text').addClass("ui-widget ui-widget-content ui-corner-all ui-textfield");
+const SAMPLES = 5        // 取最近 5 次的中位數
+const SEND_MS = 2500     // 免費 AIO 每分鐘約 30 筆
+let ages = [], guarding = false, inDanger = false
+let lastSeen = 0, lastSend = 0, lastSpeak = 0, lastLog = 0, count = 0
 
+// 在本機瀏覽器記住帳號、金鑰、門檻
+function load(k){ try { return localStorage.getItem(k) } catch { return null } }
+function save(k, v){ try { localStorage.setItem(k, v) } catch {} }
+for (const el of [user, key, limit]) {
+  el.value = load(el.id) || el.value
+  el.addEventListener('input', () => { save(el.id, el.value); $('limitText').textContent = limit.value })
+}
+$('limitText').textContent = limit.value
 
-// 儲存 cookie 的值(cookie的名字、cookie的值、儲存的天數)
-function setCookie(cname,cvalue,exdays)
-{
-  var d = new Date();
-  d.setTime(d.getTime()+(exdays*24*60*60*1000+8*60*60*1000));   // 因為是毫秒, 所以要乘以1000
-  var expires = "expires="+d.toGMTString();
-  document.cookie = cname + "=" + cvalue + "; " + expires;
+function show(text, cls){ statusBox.textContent = text; statusBox.className = cls || '' }
+
+function speak(text){
+  const u = new SpeechSynthesisUtterance(text)
+  u.lang = 'zh-TW'
+  speechSynthesis.speak(u)
 }
 
-// 得到 cookie 的值
-function getCookie(cname)
-{
-  var name = cname + "=";
-  var ca = document.cookie.split(';');
-  for(var i=0; i<ca.length; i++) 
-  {
-    var c = ca[i].trim();
-    if (c.indexOf(name)==0) return c.substring(name.length,c.length);
-  }
-  return "";
+toggle.onclick = () => {
+  guarding = !guarding
+  inDanger = false
+  ages = []
+  toggle.textContent = guarding ? '暫停警戒' : '開始警戒'
+  show(guarding ? '警戒中' : '已暫停')
+  if (guarding) speak('開始警戒')   // 手機需先由按鈕啟用語音
 }
 
-var first = false  // 是否初始化網頁
-var last_key = getCookie("key")
-var last_name = getCookie("name")
-
-// 確認 cookie 的值
-function checkCookie()
-{
-  var key = ""
-  var name = ""
-  if(first == false){
-    // 從 Cookie 中取值
-    key = getCookie("key");
-    inputtext.value = key
-    name = getCookie("name");
-    inputtextUser.value = name
-    first = true
+async function start(){
+  try {
+    await faceapi.nets.tinyFaceDetector.loadFromUri('./models')
+    await faceapi.nets.ageGenderNet.loadFromUri('./models')
+    video.srcObject = await navigator.mediaDevices.getUserMedia({ video: true })
+    await video.play()
+  } catch (e) {
+    show('無法啟動，請確認相機權限與 models 資料夾')
+    return console.error(e)
   }
-
-  key = inputtext.value
-  name = inputtextUser.value
-
-  //if (key != "" && key != null)
-  if(key != last_key)
-  {
-    setCookie("key",key,30);
-    console.log("change:",key)
-  }
-
-  if(name != last_name)
-  {
-    setCookie("name",name,30);
-    console.log("change:",name)
-  }
-
-  last_key = key
-  last_name = name
+  const canvas = faceapi.createCanvasFromMedia(video)
+  $('view').append(canvas)
+  toggle.disabled = false
+  show('按「開始警戒」')
+  detect(canvas)
 }
 
-// 先讀取完模型再開啟攝影機
-Promise.all([
-    faceapi.nets.tinyFaceDetector.loadFromUri('./models'),     // 偵測臉部 
-    faceapi.nets.ageGenderNet.loadFromUri('./models'),         // 年紀性別
-    console.log("load models OK"),
-    mask.style.display = "block",
-    loadImg.style.display = "block",
-    checkCookie()
-  ]).then(startVideo)
-
-async function startVideo(){
-  await navigator.mediaDevices.getUserMedia({video: {}},)   
-    .then(function(stream){
-      console.log("setting")
-      video1.setAttribute("autoplay", "true");
-      video1.setAttribute("playsinline", "true");
-      video1.setAttribute("muted", "true");
-      video1.setAttribute("loop", "true");
-      //video1.setAttribute("controls", "true");
-      video1.srcObject = stream;
-    })
-    await video1.play();
-    recognizeFaces()
-  }
-
-
-function wait(ms){ 
-    var start = new Date().getTime(); 
-    var end = start; 
-    while(end < start + ms) { 
-    end = new Date().getTime(); 
-    } 
+async function detect(canvas){
+  try {
+    const found = await faceapi
+      .detectAllFaces(video, new faceapi.TinyFaceDetectorOptions()).withAgeAndGender()
+    const size = { width: video.offsetWidth, height: video.offsetHeight }
+    faceapi.matchDimensions(canvas, size)
+    const faces = faceapi.resizeResults(found, size)
+    faceapi.draw.drawDetections(canvas, faces)
+    faces.forEach(f => new faceapi.draw.DrawTextField(
+      [`約 ${Math.round(f.age)} 歲`], f.detection.box.topRight).draw(canvas))
+    if (guarding) judge(faces)
+  } catch (e) { console.error(e) }
+  setTimeout(() => detect(canvas), 150)
 }
 
-var start = new Date().getTime();
-var end = new Date().getTime()-2000;
-var displaySize;
+function judge(faces){
+  const now = Date.now()
+  if (!faces.length) {
+    if (now - lastSeen > 1500) { ages = []; inDanger = false; show('警戒中，沒有人') }
+    return
+  }
+  lastSeen = now
+  // 畫面中有多人時，以年紀最小的為準
+  ages.push(Math.min(...faces.map(f => f.age)))
+  if (ages.length > SAMPLES) ages.shift()
+  if (ages.length < SAMPLES) return show('判斷中…')
 
-function recognizeFaces(){
-    const canvas = faceapi.createCanvasFromMedia(video1)
-    document.body.append(canvas)
-    canvas.style.left = getPosition(video1)["x"] + "px";
-    canvas.style.top = getPosition(video1)["y"] + "px";
-    displaySize = { width: video1.offsetWidth, height: video1.offsetHeight }
-    faceapi.matchDimensions(canvas, displaySize)
-    setInterval(async () => {
-    inputtext.style.width = video1.offsetWidth.toString()+"px"
-    inputtext.style.height = video1.offsetHeight.toString()/8+"px"
-    inputtextUser.style.width = video1.offsetWidth.toString()+"px"
-    inputtextUser.style.height = video1.offsetHeight.toString()/8+"px"
-    displaySize = { width: video1.offsetWidth, height: video1.offsetHeight }
-    faceapi.matchDimensions(canvas, displaySize)
-    // 年紀性別
-    const detections = await faceapi.detectAllFaces(video1, new faceapi.TinyFaceDetectorOptions()).withAgeAndGender()          
-    // 得到的結果
-    const resizedDetections = faceapi.resizeResults(detections, displaySize)
-    start = new Date().getTime();
-    
-    if(resizedDetections.length >= 1){
-        age = resizedDetections[0]['age']                // 年紀
-        box = resizedDetections[0]['detection']['_box']  
-        gender = resizedDetections[0]['gender']          // 性別
-        //console.log(start-end)
-        if(start-end >=2000){
-           console.log("send to adafruit")
-           
-            $.ajax({
-                url: "https://io.adafruit.com/api/v2/"+inputtextUser.value+"/feeds/age/data?X-AIO-Key="+inputtext.value,
-                type: "POST",
-                data: {
-                  "value":parseInt(age)
-                },
-              })
-              
-            end = start
-        }
-        
-    }
-    
-    mask.style.display = "none"
-    loadImg.style.display = "none"
-    canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height)
-    faceapi.draw.drawDetections(canvas, resizedDetections)
+  const age = Math.round([...ages].sort((a, b) => a - b)[Math.floor(SAMPLES / 2)])
+  const child = age < Number(limit.value)
+  show(child ? `小朋友請離開（約 ${age} 歲）` : `安全（約 ${age} 歲）`, child ? 'danger' : 'safe')
 
-    var dis_y = (video1.offsetHeight-video1.offsetWidth/1.337)/2   // 從左上角增加的距離
-    var dis_x = (video1.offsetWidth-video1.offsetHeight*1.337)/2
-
-    resizedDetections.forEach(detection => {
-        canvas.style.left = getPosition(video1)["x"] + "px";
-        canvas.style.top = getPosition(video1)["y"] + "px";
-        const { age, gender, genderProbability } = detection
-        new faceapi.draw.DrawTextField([
-            `${parseInt(age, 10)} years`,
-            `${gender} (${parseInt(genderProbability * 100, 10)})`
-            ], detection.detection.box.topRight).draw(canvas)
-        })
- 
-    checkCookie()
-    }, 100)
+  if (child && now - lastSpeak > 5000) { speak('小朋友，這裡很危險喔，請離開'); lastSpeak = now }
+  if (child && !inDanger && now - lastLog > 10000) { record(age); lastLog = now }
+  inDanger = child
+  if (now - lastSend >= SEND_MS) { lastSend = now; upload(age) }
 }
 
+async function upload(age){
+  if (!user.value || !key.value) return $('upload').textContent = '未填帳號或金鑰，沒有上傳'
+  try {
+    const url = `https://io.adafruit.com/api/v2/${encodeURIComponent(user.value.trim())}/feeds/age/data?X-AIO-Key=${encodeURIComponent(key.value.trim())}`
+    const res = await fetch(url, { method: 'POST', body: new URLSearchParams({ value: age }) })
+    $('upload').textContent = res.ok ? `已上傳：${age} 歲` : `上傳失敗（${res.status}），請檢查帳號、金鑰、feed`
+  } catch { $('upload').textContent = '上傳失敗，請檢查網路' }
+}
 
-// 取得元素位置
-function getPosition (element) {
-    var x = 0;
-    var y = 0;
-    while ( element ) {
-      x += element.offsetLeft - element.scrollLeft + element.clientLeft;
-      y += element.offsetTop - element.scrollLeft + element.clientTop;
-      element = element.offsetParent;
-    }
-    return { x: x, y: y };
-  }
+function record(age){
+  const shot = document.createElement('canvas')
+  shot.width = 144
+  shot.height = 144 * video.videoHeight / video.videoWidth
+  shot.getContext('2d').drawImage(video, 0, 0, shot.width, shot.height)
+  const li = document.createElement('li'), img = new Image()
+  img.src = shot.toDataURL('image/jpeg')
+  img.alt = '警報截圖'
+  li.append(img, `${new Date().toLocaleTimeString('zh-TW')}　約 ${age} 歲`)
+  $('log').prepend(li)
+  $('count').textContent = ++count
+}
+
+start()
